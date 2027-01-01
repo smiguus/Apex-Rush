@@ -833,10 +833,10 @@ addEventListener('keydown',e=>{if(e.code!='Escape'&&e.code!='KeyP')return;if(e.r
       if (count > .5 && gas) rpm = .65; // rev on the start line
       smooth += (rpm - smooth) * .2;
       const speed = Math.min(1, Math.abs(car.v) / 70), t = ctx.currentTime;
-      const pitch = 42 + smooth * 165 + speed * 25;
+      const pitch = 70 + smooth * 230 + speed * 35;
       for (const { osc, mult } of oscs) osc.frequency.setTargetAtTime(pitch * mult, t, .04);
-      filter.frequency.setTargetAtTime(280 + smooth * 1400 + gas * 700, t, .08);
-      level = .045 + smooth * .06 + gas * .05;
+      filter.frequency.setTargetAtTime(900 + smooth * 2200 + gas * 900, t, .08);
+      level = .15 + smooth * .15 + gas * .12;
     }
     out.gain.setTargetAtTime(level, ctx.currentTime, .06);
   }
