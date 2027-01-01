@@ -777,7 +777,6 @@ btn.onclick=pause;
 addEventListener('keydown',e=>{if(e.code!='Escape'&&e.code!='KeyP')return;if(e.repeat)return;if(!window.paused)pause();else if(sub)main();else resume();e.preventDefault()});
 (function watch(){const on=!!state()&&!window.paused;if(btn.hidden==on)btn.hidden=!on;requestAnimationFrame(watch)})();
 })();
- <script>
 // ===== ENGINE AUDIO (procedural, Web Audio API). Press M or use the button to mute. =====
 (() => {
   const AC = window.AudioContext || window.webkitAudioContext;
@@ -842,6 +841,5 @@ addEventListener('keydown',e=>{if(e.code!='Escape'&&e.code!='KeyP')return;if(e.r
   }
   update();
 })();
-</script>
 </script>
 </body></html>
