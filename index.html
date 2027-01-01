@@ -777,5 +777,71 @@ btn.onclick=pause;
 addEventListener('keydown',e=>{if(e.code!='Escape'&&e.code!='KeyP')return;if(e.repeat)return;if(!window.paused)pause();else if(sub)main();else resume();e.preventDefault()});
 (function watch(){const on=!!state()&&!window.paused;if(btn.hidden==on)btn.hidden=!on;requestAnimationFrame(watch)})();
 })();
+ <script>
+// ===== ENGINE AUDIO (procedural, Web Audio API). Press M or use the button to mute. =====
+(() => {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  let ctx, out, filter, oscs, muted = false;
+  try { muted = localStorage.getItem('apexMuted') === '1'; } catch (e) {}
+
+  const btn = document.createElement('button');
+  btn.style.cssText = 'position:fixed;left:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:6;opacity:.8;padding:6px 12px';
+  const label = () => { btn.textContent = muted ? '🔇 Sound off' : '🔊 Sound on'; };
+  const toggle = () => {
+    muted = !muted; label();
+    try { localStorage.setItem('apexMuted', muted ? '1' : '0'); } catch (e) {}
+  };
+  btn.onpointerdown = e => e.preventDefault(); // keeps Space (handbrake) from pressing this button
+  btn.onclick = () => { toggle(); btn.blur(); };
+  label();
+  document.body.appendChild(btn);
+
+  // Browsers only allow audio after a click or key press
+  function unlock() {
+    if (!ctx) {
+      ctx = new AC();
+      out = ctx.createGain(); out.gain.value = 0;
+      filter = ctx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 400; filter.Q.value = 2;
+      filter.connect(out); out.connect(ctx.destination);
+      // [wave, pitch multiplier, volume]
+      oscs = [['sawtooth', 1, .5], ['sawtooth', 1.012, .3], ['triangle', .5, .9], ['square', 2, .08]].map(([type, mult, vol]) => {
+        const osc = ctx.createOscillator(), gain = ctx.createGain();
+        osc.type = type; osc.frequency.value = 45 * mult; gain.gain.value = vol;
+        osc.connect(gain); gain.connect(filter); osc.start();
+        return { osc, mult };
+      });
+    }
+    if (ctx.state === 'suspended' && !document.hidden) ctx.resume();
+  }
+  addEventListener('pointerdown', unlock, true);
+  addEventListener('keydown', e => { unlock(); if (e.code === 'KeyM' && !e.repeat) toggle(); }, true);
+  document.addEventListener('visibilitychange', () => { if (ctx) document.hidden ? ctx.suspend() : ctx.resume(); });
+
+  let smooth = .12;
+  function update() {
+    requestAnimationFrame(update);
+    if (!ctx) return;
+    const car = racers[0];
+    // silent in menus, loading, pause and results screens
+    const driving = running && car && !loading && !window.paused &&
+      $('menu').style.display === 'none' && $('pay').hidden;
+    let level = 0;
+    if (driving && !muted) {
+      const gas = keys.u || (car.gear < 0 && keys.d) ? 1 : 0;
+      let rpm = Math.max(.12, car.rpm || 0);
+      if (count > .5 && gas) rpm = .65; // rev on the start line
+      smooth += (rpm - smooth) * .2;
+      const speed = Math.min(1, Math.abs(car.v) / 70), t = ctx.currentTime;
+      const pitch = 42 + smooth * 165 + speed * 25;
+      for (const { osc, mult } of oscs) osc.frequency.setTargetAtTime(pitch * mult, t, .04);
+      filter.frequency.setTargetAtTime(280 + smooth * 1400 + gas * 700, t, .08);
+      level = .045 + smooth * .06 + gas * .05;
+    }
+    out.gain.setTargetAtTime(level, ctx.currentTime, .06);
+  }
+  update();
+})();
+</script>
 </script>
 </body></html>
