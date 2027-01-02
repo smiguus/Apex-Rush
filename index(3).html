@@ -889,10 +889,18 @@ const note=document.createElement('div');note.style.cssText='position:fixed;left
 let noteT;const tell=t=>{note.textContent=t;note.hidden=false;clearTimeout(noteT);noteT=setTimeout(()=>note.hidden=true,2800)};
 const cityRoam=()=>roam&&mode=='roam',driving=()=>running&&!window.paused&&!loading&&$('menu').style.display=='none';
 // --- horn and blinkers
-const horn=new Audio('./audio/mixkit-classic-car-horn-1565.wav');let honk=0,blink=0,blinkT=0,lampCar,lamps=[];
-function hornOn(){if(!driving())return;honk=1.2;let m;try{m=localStorage.getItem('apexMuted')=='1'}catch(e){}if(!m){horn.currentTime=0;horn.play().catch(()=>{})}}
+// the horn loops only the steady middle of the clip (seconds), so holding it has no gaps
+const HORN_FILE='./audio/mixkit-classic-car-horn-1565.wav',LOOP_FROM=.12,LOOP_TO=.26;
+const horn={paused:true,play(){this.paused=false;if(!this.ctx){this.ctx=new AudioContext();this.data=fetch(HORN_FILE).then(r=>r.arrayBuffer()).then(b=>this.ctx.decodeAudioData(b))}this.ctx.resume();
+return this.data.then(buf=>{if(this.paused||this.src)return;const s=this.src=this.ctx.createBufferSource();s.buffer=buf;s.loop=true;s.loopStart=LOOP_FROM;s.loopEnd=LOOP_TO;s.connect(this.ctx.destination);s.start(0,.1)})},
+pause(){this.paused=true;if(this.src){this.src.stop();this.src=null}}};
+let honk=0,blink=0,blinkT=0,lampCar,lamps=[];
+function hornOn(){if(!driving())return;honk=1.2;let m;try{m=localStorage.getItem('apexMuted')=='1'}catch(e){}if(!m){horn.pause();horn.play().catch(()=>{})}}
 function hudBtn(text,left,fn){const b=document.createElement('button');b.textContent=text;b.style.cssText=`position:absolute;left:${left}px;bottom:58px;pointer-events:auto;opacity:.8`;b.onpointerdown=e=>e.preventDefault();b.onclick=()=>{fn();b.blur()};$('hud').appendChild(b);return b}
-const toggle=n=>blink=blink==n?0:n,bl=hudBtn('◀',12,()=>toggle(1)),br=hudBtn('▶',128,()=>toggle(2));hudBtn('Horn',56,hornOn);
+const toggle=n=>blink=blink==n?0:n,bl=hudBtn('◀',12,()=>toggle(1)),br=hudBtn('▶',128,()=>toggle(2));const hb=hudBtn('Horn',56,()=>{}),hornOff=()=>horn.pause();
+hb.onpointerdown=e=>{e.preventDefault();hornOn()};for(const n of['pointerup','pointerleave','pointercancel'])hb.addEventListener(n,hornOff);
+addEventListener('keyup',e=>{if(e.code=='KeyF')hornOff()});addEventListener('blur',hornOff);
+(function hornWatch(){if(!horn.paused){if(driving())honk=.6;else hornOff()}requestAnimationFrame(hornWatch)})();
 addEventListener('keydown',e=>{if(e.repeat||!driving())return;if(e.code=='KeyF')hornOn();if(e.code=='KeyZ')toggle(1);if(e.code=='KeyX')toggle(2);if(e.code=='KeyJ')toggle(3)});
 function blinkers(dt){const me=racers[0];if(lampCar!==me.m){lampCar=me.m;lamps=[];for(const[x,s]of[[1.35,1],[-1.35,2]])for(const z of[3.45,-3.45]){const o=mesh(box(.35,.25,.25),mat(0x553300,1,0,{emissive:L(0xffa000)}),x,1.2,z,me.m);o.side=s;lamps.push(o)}}
 blinkT+=dt;const on=blinkT%.8<.4;for(const o of lamps)o.visible=on&&(blink==3||blink==o.side);bl.style.background=on&&(blink==1||blink==3)?'#fca311':'';br.style.background=on&&blink>1?'#fca311':''}
@@ -971,7 +979,88 @@ if(!save.auction.length)el(cards,'div','No lots left. Get new ones.','card')}
 const oTune=renderTune;renderTune=()=>{oTune();const id=CARS[tuning].id;for(const f of faults(id)){const[name,cost]=FAULTS[f],row=document.createElement('div');row.className='part';$('parts').prepend(row);el(row,'span',`<b>Fault: ${name}</b>`);const b=el(row,'button',`Repair ${cost} CR`);b.disabled=save.credits<cost;b.onclick=()=>{if(save.credits<cost)return;save.credits-=cost;save.faults[id]=faults(id).filter(x=>x!=f);store();renderTune()}}};
 const tile=el($('goRace').parentNode,'button','<b>Auction</b>Gamble on used cars','tile');tile.onclick=()=>{show('auction');auction()};
 $('wipe').addEventListener('click',()=>{if($('wipe').textContent=='Progress reset'){save.faults=save.auction=null;store()}});
-window.worldState=()=>({traffic:traffic.length,cops:cops.length,heat,setHeat:n=>heat=n,lots});
+window.worldState=()=>({horn:!!horn.src,traffic:traffic.length,cops:cops.length,heat,setHeat:n=>heat=n,lots});
+})();
+</script>
+<script>
+// ===== CAREER EVENTS, FREE ROAM ACTIVITIES, WEATHER AND DAY/NIGHT =====
+(()=>{
+Object.assign(prefs,Object.assign({time:'map',cycle:false,weather:'clear',activities:true},prefs));
+const msg=document.createElement('div');msg.style.cssText='position:fixed;left:50%;top:31%;transform:translateX(-50%);z-index:7;background:#0b0812ee;border-bottom:4px solid #fca311;padding:8px 20px;pointer-events:none;white-space:nowrap';msg.hidden=true;document.body.appendChild(msg);
+let msgT;const tell=t=>{msg.textContent=t;msg.hidden=false;clearTimeout(msgT);msgT=setTimeout(()=>msg.hidden=true,3000)};
+const reward=(cr,xp)=>{if(save.stats)save.stats.xp+=xp;earn(cr)};
+// --- career events (edit goals and rewards here)
+const EVENTS=[
+{n:'First Steps',d:'Finish top 3 on Pine Valley, Rookie',type:'race',track:'Pine Valley',skill:0,goal:3,cr:4000},
+{n:'Speed Trap',d:'Reach 180 km/h in free roam',type:'speed',goal:180,cr:3000},
+{n:'Against the Clock',d:'Lap Pine Valley in under 50 s',type:'lap',track:'Pine Valley',skill:0,goal:50,cr:5000},
+{n:'Slide Show',d:'Score 3,000 drift points in free roam',type:'drift',goal:3000,cr:5000},
+{n:'Golden Hour',d:'Win on Autumn Lake, Rookie',type:'race',track:'Autumn Lake',skill:0,goal:1,cr:8000},
+{n:'Going Pro',d:'Finish top 2 on Dune Loop, Pro',type:'race',track:'Dune Loop',skill:1,goal:2,cr:10000},
+{n:'Night Runner',d:'Win on Neon City, Pro',type:'race',track:'Neon City',skill:1,goal:1,cr:15000},
+{n:'Apex Champion',d:'Win on Coast Sunset, Ace',type:'race',track:'Coast Sunset',skill:2,goal:1,cr:30000}];
+let active=null;const done=()=>save.events||0;
+function win(){const e=EVENTS[active];if(active==done())save.events=active+1;active=null;reward(e.cr,500);tell(`Event complete: ${e.n} (+${e.cr} CR)`)}
+const sec=document.createElement('section');sec.dataset.s='events';sec.hidden=true;$('menu').appendChild(sec);
+function list(){sec.innerHTML=`<h2>Career events ${done()}/${EVENTS.length}</h2><p>You drive your currently selected car.</p><div class="cards"></div><div class="nav"><button>Back</button></div>`;sec.querySelector('.nav button').onclick=()=>show('home');
+EVENTS.forEach((e,i)=>{const c=el(sec.querySelector('.cards'),'div',`<h3>${i+1}. ${e.n}</h3><p>${e.d}<br>${e.cr} CR</p>`,'card'),b=el(c,'button',i<done()?'Replay':i>done()?'Locked':'Start');b.disabled=i>done();b.onclick=()=>start_(i)})}
+function start_(i){const e=EVENTS[i];if(!owns(sel.cars))sel.cars=0;active=i;if(e.track){mode='race';sel.tracks=TRACKS.findIndex(t=>t.n==e.track);sel.skills=e.skill}else mode='roam';launch();tell(e.d)}
+const tile=el($('goRace').parentNode,'button','<b>Events</b>Career ladder','tile');tile.onclick=()=>{show('events');list()};
+for(const id of['goRace','goRoam','goChase'])$(id).addEventListener('click',()=>active=null);
+const oPay=payout;payout=pos=>{oPay(pos);const e=EVENTS[active];if(e&&e.type=='race'&&pos<=e.goal&&TRACKS[sel.tracks].n==e.track&&sel.skills>=e.skill)win()};
+// --- free roam activities
+let world,marks3=[],boards=[],zone=null,job=null,camCool=0;const at=k=>k*90;
+function ring(x,z,color,r,h){const o=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,24,1,true),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.35,side:THREE.DoubleSide,depthWrite:false}));o.position.set(x,h/2,z);scene.add(o);marks3.push(o);return o}
+const CAMERAS=[[0,135],[180,-45],[-225,90]],ZONES=[[90,90],[-180,-180],[270,-270]];
+function setup(){world=scene;marks3=[];zone=job=null;for(const[x,z]of CAMERAS)ring(x,z,0x40a0ff,9,1.5);for(const[x,z]of ZONES)ring(x,z,0xff0a6c,28,1);
+boards=[];for(let i=0;i<20;i++){const a=at((i*5)%9-4),b=at((i*7)%8-4)+45,x=i%2?a+5:b,z=i%2?b:a+5,o=mesh(box(2.6,2,.4),mat(0xfca311,.4,0,{emissive:L(0x7a4a00)}),x,1.6,z);o.rotation.y=i%2?0:Math.PI/2;boards.push(o)}
+newPickup()}
+const spot=()=>[at((Math.random()*9|0)-4),at((Math.random()*8|0)-4)+45];
+function newPickup(){const[x,z]=spot();job={x,z,stage:0,ring:ring(x,z,0x40ff80,6,10)}}
+function activities(dt,me){const v=Math.abs(me.v),near=(x,z,r)=>Math.hypot(me.x-x,me.z-z)<r;camCool-=dt;
+if(camCool<0)for(const[x,z]of CAMERAS)if(near(x,z,9)&&v>17){camCool=4;const kmh=v*3.6|0,record=kmh>(save.camBest||0);if(record)save.camBest=kmh;reward(kmh*3,record?100:20);tell(`Speed camera: ${kmh} km/h${record?' (new record)':''}`)}
+const z=ZONES.find(([x,y])=>near(x,y,28));const slip=Math.abs(Math.atan2(Math.sin(me.h-me.dir),Math.cos(me.h-me.dir)));
+if(z){zone=zone||{pts:0};if(slip>.15&&v>12){zone.pts+=slip*v*dt*18;setHTML('msg','')}}else if(zone){if(zone.pts>100){reward(zone.pts/2|0,zone.pts/20|0);tell(`Drift zone: ${zone.pts|0} points`)}zone=null}
+for(const b of boards)if(b.visible&&near(b.position.x,b.position.z,3.5)&&v>5){b.visible=false;reward(250,25);tell(`Bonus board! ${boards.filter(b=>!b.visible).length}/20`)}
+if(near(job.x,job.z,7)){if(!job.stage){const[x,z]=spot(),d=Math.hypot(x-job.x,z-job.z)+1;Object.assign(job,{x,z,stage:1,time:d/9+12,pay:d*8|0});job.ring.position.set(x,5,z);job.ring.material.color.set(0xffd000);tell('Delivery: get to the yellow ring')}else{tell(`Delivered! +${job.pay} CR`);reward(job.pay,150);scene.remove(job.ring);newPickup()}}
+if(job.stage&&(job.time-=dt)<0){tell('Delivery failed: out of time');scene.remove(job.ring);newPickup()}}
+const oMeta=meta;meta=dt=>{oMeta(dt);if(!running||!racers[0])return;const me=racers[0],e=EVENTS[active];
+if(e){if(e.type=='lap'&&!roam&&me.best&&me.best<=e.goal&&TRACKS[sel.tracks].n==e.track)win();else if(roam&&mode=='roam'&&(e.type=='speed'&&me.v*3.6>=e.goal||e.type=='drift'&&score>=e.goal))win()}
+if(roam&&mode=='roam'&&prefs.activities){if(world!==scene)setup();activities(dt,me)}};
+const oHud=roamHud;roamHud=()=>{oHud();if(mode!='roam'||!prefs.activities||world!==scene)return;const dot=(x,z,c,s)=>{mc.fillStyle=c;mc.beginPath();mc.arc(130-x/3,130-z/3,s,0,7);mc.fill()};
+for(const b of boards)if(b.visible)dot(b.position.x,b.position.z,'#fca311',3);for(const[x,z]of CAMERAS)dot(x,z,'#40a0ff',5);for(const[x,z]of ZONES)dot(x,z,'#ff0a6c88',9);dot(job.x,job.z,job.stage?'#ffd000':'#40ff80',7);if(job.stage)$('note').textContent='Delivery '+job.time.toFixed(0)+' s'};
+// --- weather and time of day ('map' keeps each map's own lighting)
+const HOURS={morning:7.5,noon:12,sunset:17.6,night:23};
+let sceneSeen,base,sunLight,hemi,skyDome,head,rain,hour=12,random='clear',randomT=0,last=0;
+function capture(){sceneSeen=scene;base={fog:scene.fog.color.clone(),den:scene.fog.density,off:sunOffset.clone()};for(const o of scene.children){if(o.isDirectionalLight)sunLight=o;if(o.isHemisphereLight)hemi=o;if(o.isMesh&&o.geometry.type=='SphereGeometry'&&o.material.side==THREE.BackSide)skyDome=o}
+base.sun=sunLight.intensity;base.sunC=sunLight.color.clone();base.hemi=hemi.intensity;
+head=new THREE.SpotLight(0xfff2d0,0,90,.55,.6);scene.add(head,head.target);
+const p=new Float32Array(1400*6);for(let i=0;i<1400;i++){const x=Math.random()*60-30,y=Math.random()*24,z=Math.random()*60-30;p.set([x,y,z,x,y+.9,z],i*6)}
+const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(p,3));rain=new THREE.LineSegments(g,new THREE.LineBasicMaterial({color:0xaec4e0,transparent:true,opacity:.45}));rain.frustumCulled=false;rain.visible=false;scene.add(rain);randomT=0}
+const tmp=new THREE.Color(),mixC=(c,hex,k)=>c.lerp(tmp.set(hex),k);
+function weather(t){requestAnimationFrame(weather);const dt=Math.min(.05,(t-last)/1000||0);last=t;if(!scene||!scene.fog)return;if(scene!==sceneSeen)capture();
+const live=running&&!window.paused&&!loading;
+if((randomT-=live?dt:0)<=0){random=['clear','clear','rain','fog'][Math.random()*4|0];randomT=60+Math.random()*60}
+const w=prefs.weather=='random'?random:prefs.weather;
+if(prefs.cycle){if(live)hour=(hour+dt*.1)%24}else hour=HOURS[prefs.time]??12;
+const own=!prefs.cycle&&prefs.time=='map',h=Math.sin((hour-6)/12*Math.PI),day=own?1:Math.max(0,Math.min(1,h*2.2+.25)),warm=own?0:Math.max(0,1-Math.abs(h-.2)*3);
+scene.fog.color.copy(base.fog);sunLight.color.copy(base.sunC);skyDome.material.color.set(0xffffff);
+if(own)sunOffset.copy(base.off);else{const a=(hour-6)/12*Math.PI;sunOffset.set(-Math.cos(a)*70,Math.max(14,Math.abs(Math.sin(a))*80),38);mixC(sunLight.color,0xff8a3c,warm);mixC(skyDome.material.color,0xffa070,warm*.6)}
+mixC(sunLight.color,0x8fa6ff,1-day);mixC(skyDome.material.color,0x0a1030,1-day);mixC(scene.fog.color,0x0b1024,1-day);
+const grey=w=='rain'?.75:w=='fog'?.5:0;mixC(skyDome.material.color,day>.5?0x77808c:0x141a24,grey);mixC(scene.fog.color,day>.5?0x9aa2ac:0x1a202c,grey);
+scene.fog.density=base.den*(w=='fog'?6:w=='rain'?2.6:1);sunLight.intensity=base.sun*(.18+.82*day)*(1-grey*.7);hemi.intensity=base.hemi*(.7+.3*day);
+R.toneMappingExposure=GFX.exposure*(.8+.2*day);
+const me=running&&racers[0];head.intensity=me&&(day<.6||w!='clear')?4:0;if(me){const fx=Math.sin(me.h),fz=Math.cos(me.h);head.position.set(me.x,7,me.z);head.target.position.set(me.x+fx*22,0,me.z+fz*22)}
+rain.visible=w=='rain';if(rain.visible){rain.position.set(cam.position.x,0,cam.position.z);const a=rain.geometry.attributes.position;if(live){for(let i=0;i<a.count;i+=2){let y=a.array[i*3+1]-dt*32;if(y<0)y+=24;a.array[i*3+1]=y;a.array[i*3+4]=y+.9}a.needsUpdate=true}}
+// wet roads: less grip and longer braking for everyone
+if(running)for(const r of racers){const wet=w=='rain';if(wet&&r.spec!==r.wetSpec){r.drySpec=r.spec;r.dryF=r.f;r.spec=r.wetSpec=Object.assign({},r.spec,{grip:(r.spec.grip||1)*.8,brake:(r.spec.brake||1)*.8,drift:(r.spec.drift||1)*1.08});if(r.bot)r.f*=.9}else if(!wet&&r.spec===r.wetSpec){r.spec=r.drySpec;r.f=r.dryF;r.wetSpec=null}}
+}
+requestAnimationFrame(weather);
+const oSet=renderSettings;renderSettings=()=>{oSet();const onOff=[[true,'On'],[false,'Off']];
+for(const[key,name,opts]of[['cycle','Day and night cycle (4 minutes)',onOff],['time','Time of day (when cycle is off)',[['map','Map default'],['morning','Morning'],['noon','Noon'],['sunset','Sunset'],['night','Night']]],['weather','Weather',[['clear','Clear'],['rain','Rain'],['fog','Fog'],['random','Random']]],['activities','Free roam activities',onOff]]){
+const row=el($('settings'),'div','','part');el(row,'span',name);const o=el(row,'span','','opts');for(const[v,label]of opts){const b=el(o,'button',label);b.setAttribute('aria-pressed',prefs[key]===v);b.onclick=()=>{prefs[key]=v;savePrefs();renderSettings()}}}};
+$('wipe').addEventListener('click',()=>{if($('wipe').textContent=='Progress reset'){save.events=save.camBest=0;store()}});
+window.moreState=()=>({boards:boards.length,events:done(),hour,rain:rain&&rain.visible,job});
 })();
 </script>
 </body></html>
