@@ -841,5 +841,39 @@ addEventListener('keydown',e=>{if(e.code!='Escape'&&e.code!='KeyP')return;if(e.r
   }
   update();
 })();
+ <script>
+// ===== MENU MUSIC: plays in menus, quieter when paused, off while driving =====
+(() => {
+  const MENU_VOLUME = 0.5, PAUSE_VOLUME = 0.18;
+  const music = new Audio('./audio/Sunrise_on_the_Pavement.mp3');
+  music.loop = true;
+  music.volume = 0;
+  let unlocked = false;
+
+  function target() {
+    let muted = false;
+    try { muted = localStorage.getItem('apexMuted') === '1'; } catch (e) {} // same mute button as the engine
+    if (muted || document.hidden) return 0;
+    if (window.paused) return PAUSE_VOLUME;
+    const inMenu = $('menu').style.display !== 'none' || !$('pay').hidden;
+    return inMenu && !loading ? MENU_VOLUME : 0;
+  }
+
+  function update() {
+    if (!unlocked) return;
+    const goal = target();
+    if (goal > 0 && music.paused) music.play().catch(() => {});
+    const step = goal - music.volume;
+    music.volume = Math.max(0, Math.min(1, music.volume + Math.sign(step) * Math.min(Math.abs(step), 0.05))); // fade
+    if (goal === 0 && music.volume < 0.01 && !music.paused) music.pause();
+  }
+
+  // Browsers only allow music after the first click or key press
+  const unlock = () => { unlocked = true; update(); };
+  addEventListener('pointerdown', unlock, true);
+  addEventListener('keydown', unlock, true);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) music.pause(); });
+  setInterval(update, 60);
+})();
 </script>
 </body></html>
